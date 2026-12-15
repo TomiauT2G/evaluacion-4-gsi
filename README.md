@@ -71,5 +71,5 @@ aws cloudtrail lookup-events --max-results 20 \
 ## Informe Técnico
 
 El informe consolidado en formato PDF y su generador editable se encuentran en [`docs/`](docs/):
-- Informe PDF: [`docs/TI3062_U4_ES07_Informe_Apellido1_Apellido2_Apellido3.pdf`](docs/TI3062_U4_ES07_Informe_Apellido1_Apellido2_Apellido3.pdf)
+- Informe PDF: [`docs/TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf`](docs/TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf)
 - Versión Markdown editable: [`docs/informe-tecnico.md`](docs/informe-tecnico.md)

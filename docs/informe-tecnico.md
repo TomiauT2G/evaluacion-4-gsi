@@ -1,10 +1,10 @@
 # Informe Técnico de Proyecto — FinLogix Austral SpA (TI3062)
 
 - **Asignatura:** Gestión de Seguridad de la Información (TI3062) — Unidad 4 (ABPro)
-- **Integrantes:** `[Apellido1 Nombre1]` | `[Apellido2 Nombre2]` | `[Apellido3 Nombre3]`
+- **Integrantes:** Tomás Bravo | Fernando Moreno | Gianluca Bertuzzi
 - **Docente:** `[Nombre del Docente]`
 - **Repositorio Git Público:** https://github.com/TomiauT2G/evaluacion-4-gsi
-- **PDF Compilado (10 páginas de cuerpo + portada + referencias):** [`TI3062_U4_ES07_Informe_Apellido1_Apellido2_Apellido3.pdf`](TI3062_U4_ES07_Informe_Apellido1_Apellido2_Apellido3.pdf)
+- **PDF Compilado (10 páginas de cuerpo + portada + referencias):** [`TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf`](TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf)
 
 > **Cómo incrustar tus capturas reales y regenerar el PDF:**
 > 1. Edita los nombres de integrantes y docente en `docs/generar-pdf.mjs`.

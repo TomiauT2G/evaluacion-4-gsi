@@ -3,7 +3,7 @@ import path from 'node:path';
 import PDFDocument from 'pdfkit';
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
-const OUTPUT_PDF = path.join(__dirname, 'TI3062_U4_ES07_Informe_Apellido1_Apellido2_Apellido3.pdf');
+const OUTPUT_PDF = path.join(__dirname, 'TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf');
 const EVIDENCIAS_DIR = path.join(__dirname, 'evidencias');
 
 const FONT_REGULAR = '/usr/share/fonts/liberation/LiberationSans-Regular.ttf';
@@ -34,7 +34,7 @@ const doc = new PDFDocument({
   bufferPages: true,
   info: {
     Title: 'Informe Técnico DevSecOps Multi-AZ - FinLogix Austral SpA (TI3062)',
-    Author: 'Equipo FinLogix Austral - TI3062',
+    Author: 'Tomás Bravo, Fernando Moreno, Gianluca Bertuzzi',
     Subject: 'Gestión de Seguridad de la Información - Unidad 4'
   }
 });
@@ -351,7 +351,7 @@ doc.strokeColor(COLORS.border).lineWidth(1).rect(56, metaY, CONTENT_WIDTH, 185).
 
 const metaRows = [
   ['Organización Caso de Estudio:', 'FinLogix Austral SpA (Logística y Factoring Terrestre, Zona Centro-Sur)'],
-  ['Integrantes del Grupo:', '[Apellido1 Nombre1]  |  [Apellido2 Nombre2]  |  [Apellido3 Nombre3]'],
+  ['Integrantes del Grupo:', 'Tomás Bravo  |  Fernando Moreno  |  Gianluca Bertuzzi'],
   ['Docente:', '[Nombre del Docente]'],
   ['Fecha de Entrega:', 'Diciembre de 2026'],
   ['Entorno Tecnológico:', 'AWS Academy (us-east-1) + AWS CloudFormation + GitHub Actions'],
