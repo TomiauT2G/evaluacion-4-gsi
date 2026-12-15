@@ -353,68 +353,60 @@ function drawArchitectureDiagram() {
 }
 
 // ============================================================================
-// PORTADA (No cuenta en las 8-12 paginas del cuerpo)
+// PORTADA COMPACTA (No cuenta en las 8-12 paginas del cuerpo)
 // ============================================================================
-doc.rect(0, 0, doc.page.width, 130).fill(COLORS.navy);
-doc.font('Arial-Bold').fontSize(12).fillColor('#93c5fd')
-  .text('ASIGNATURA: GESTIÓN DE SEGURIDAD DE LA INFORMACIÓN (TI3062)', 56, 36);
-doc.font('Arial-Bold').fontSize(22).fillColor('#ffffff')
-  .text('INFORME TÉCNICO DE PROYECTO', 56, 58);
-doc.font('Arial').fontSize(12).fillColor('#e2e8f0')
-  .text('Unidad de Aprendizaje 4 — Evaluación Sumativa Integradora (ABPro)', 56, 90);
+doc.rect(0, 0, doc.page.width, 78).fill(COLORS.navy);
+doc.font('Arial-Bold').fontSize(9.5).fillColor('#93c5fd')
+  .text('ASIGNATURA: GESTIÓN DE SEGURIDAD DE LA INFORMACIÓN (TI3062)', 52, 18);
+doc.font('Arial-Bold').fontSize(15.5).fillColor('#ffffff')
+  .text('INFORME TÉCNICO DE PROYECTO', 52, 34);
+doc.font('Arial').fontSize(9.5).fillColor('#e2e8f0')
+  .text('Unidad de Aprendizaje 4 — Evaluación Sumativa Integradora (ABPro)', 52, 55);
 
-doc.y = 170;
-doc.font('Arial-Bold').fontSize(17).fillColor(COLORS.navy)
-  .text('Rediseño DevSecOps y Arquitectura Cloud Multi-AZ en AWS para FinLogix Austral SpA', 56, doc.y, {
+doc.y = 104;
+doc.font('Arial-Bold').fontSize(13.5).fillColor(COLORS.navy)
+  .text('Rediseño DevSecOps y Arquitectura Cloud Multi-AZ en AWS para FinLogix Austral SpA', 52, doc.y, {
     width: CONTENT_WIDTH,
     align: 'left'
   });
-doc.moveDown(0.5);
-doc.font('Arial').fontSize(11).fillColor(COLORS.muted)
-  .text('Automatización de Infraestructura como Código (AWS CloudFormation), Contenedores Docker Endurecidos (LogixPortal y LogixPay-API), Controles NIST SP 800-53 (Rev. 5) y Alineamiento con Gobierno TI y Ley N° 21.663.', 56, doc.y, {
+doc.moveDown(0.35);
+doc.font('Arial').fontSize(10).fillColor(COLORS.muted)
+  .text('Infraestructura como Código (AWS CloudFormation), Contenedores Docker Endurecidos (LogixPortal y LogixPay-API), Controles NIST SP 800-53 (Rev. 5), Gobierno TI y Ley N° 21.663.', 52, doc.y, {
     width: CONTENT_WIDTH,
     align: 'justify'
   });
 
-doc.moveDown(1.5);
+doc.moveDown(0.8);
 const metaY = doc.y;
-doc.rect(56, metaY, CONTENT_WIDTH, 185).fill(COLORS.lightBg);
-doc.strokeColor(COLORS.border).lineWidth(1).rect(56, metaY, CONTENT_WIDTH, 185).stroke();
+doc.rect(52, metaY, CONTENT_WIDTH, 134).fill(COLORS.lightBg);
+doc.strokeColor(COLORS.border).lineWidth(0.8).rect(52, metaY, CONTENT_WIDTH, 134).stroke();
 
 const metaRows = [
-  ['Organización Caso de Estudio:', 'FinLogix Austral SpA (Logística y Factoring Terrestre, Zona Centro-Sur)'],
-  ['Integrantes del Grupo:', 'Tomás Bravo  |  Fernando Moreno  |  Gianluca Bertuzzi'],
+  ['Caso de Estudio:', 'FinLogix Austral SpA (Logística y Factoring Terrestre)'],
+  ['Integrantes:', 'Tomás Bravo  |  Fernando Moreno  |  Gianluca Bertuzzi'],
   ['Docente:', 'Felipe Andrés Henríquez Vilugron'],
   ['Fecha de Entrega:', 'Diciembre de 2026'],
-  ['Entorno Tecnológico:', 'AWS Academy (us-east-1) + AWS CloudFormation + GitHub Actions'],
-  ['Repositorio Git Público:', REPO_URL]
+  ['Entorno Cloud / CI:', 'AWS Academy (us-east-1) + CloudFormation + GitHub Actions'],
+  ['Repositorio Git:', REPO_URL]
 ];
 
-let my = metaY + 14;
+let my = metaY + 10;
 metaRows.forEach(([k, v]) => {
-  doc.font('Arial-Bold').fontSize(10.5).fillColor(COLORS.navy).text(k, 72, my, { width: 175 });
+  doc.font('Arial-Bold').fontSize(9.5).fillColor(COLORS.navy).text(k, 64, my, { width: 125 });
   if (v === REPO_URL) {
-    doc.font('Arial-Bold').fontSize(10.5).fillColor(COLORS.blue)
-      .text(v, 250, my, { width: 295, link: REPO_URL, underline: true });
+    doc.font('Arial-Bold').fontSize(9.5).fillColor(COLORS.blue)
+      .text(v, 192, my, { width: 350, link: REPO_URL, underline: true });
   } else {
-    doc.font('Arial').fontSize(10.5).fillColor(COLORS.darkText).text(v, 250, my, { width: 295 });
+    doc.font('Arial').fontSize(9.5).fillColor(COLORS.darkText).text(v, 192, my, { width: 350 });
   }
-  my += 27;
+  my += 20;
 });
 
-doc.y = 665;
-doc.strokeColor(COLORS.border).lineWidth(0.8).moveTo(56, doc.y).lineTo(56 + CONTENT_WIDTH, doc.y).stroke();
-doc.moveDown(0.4);
-doc.font('Arial-Italic').fontSize(9.5).fillColor(COLORS.muted)
-  .text('Documento elaborado conforme a la pauta oficial TI3062_U4_ES07 (extensión de cuerpo: 8 a 12 páginas, fuente Arial/Liberation Sans 11 pt, interlineado sencillo).', 56, doc.y, {
-    width: CONTENT_WIDTH,
-    align: 'center'
-  });
+doc.y = metaY + 144;
 
 // ============================================================================
-// CUERPO DEL INFORME (Páginas 1 a 10 del cuerpo)
+// CUERPO DEL INFORME (comienza inmediatamente tras la portada compacta)
 // ============================================================================
-doc.addPage();
 
 // ----------------------------------------------------------------------------
 // PASO 1: ANÁLISIS DE LA PROBLEMÁTICA Y REQUERIMIENTOS (CRITERIO 4.1.1)
@@ -700,64 +692,34 @@ bullet('Propuesta 2 — Evolución hacia Cómputo Serverless Administrado e Iden
 bullet('Propuesta 3 — Estrategia Multicloud y Portabilidad para Mitigar Vendor Lock-In (Obligatoria, Mitiga RR-03)', 'Aprovechando que LogixPortal y LogixPay-API ya están empaquetados como contenedores Docker OCI agnósticos sin dependencias propietarias de sistema operativo, se propone evolucionar en tres fases: (a) traducir progresivamente template.yaml a módulos declarativos en OpenTofu/Terraform manteniendo la misma topología VPC/ALB/Contenedores replicable en AWS (us-east-1) y un sitio secundario de recuperación en Microsoft Azure (Brazil South / East US) o GCP; (b) abstraer el acceso a secretos mediante un adaptador estándar o External Secrets Operator / HashiCorp Vault para desacoplar la API de AWS Secrets Manager; y (c) mantener el pipeline DevSecOps agnóstico en GitHub Actions con imágenes OCI firmadas (Cosign) en GHCR, reduciendo el riesgo de dependencia de proveedor único (Vendor Lock-In) y habilitando recuperación multirregión y multinube ante contingencias críticas.');
 
 // ============================================================================
-// REFERENCIAS (Página final, excluida del conteo de 8-12 páginas del cuerpo)
-// ============================================================================
-doc.addPage();
-h1('Referencias Bibliográficas y Normativas');
-
-const refs = [
-  'Amazon Web Services. (2025). AWS Well-Architected Framework: Security Pillar & Reliability Pillar. AWS Whitepapers. https://docs.aws.amazon.com/wellarchitected/',
-  'Amazon Web Services. (2025). AWS CloudFormation User Guide & AWS Secrets Manager User Guide. https://docs.aws.amazon.com/cloudformation/',
-  'Aqua Security. (2025). Trivy: Comprehensive and Versatile Security Scanner for Containers and IaC. https://trivy.dev/',
-  'Biblioteca del Congreso Nacional de Chile (BCN). (2024). Ley N° 21.663: Ley Marco sobre Ciberseguridad e Infraestructura Crítica de la Información. Diario Oficial de la República de Chile. https://www.bcn.cl/leychile/navegar?idNorma=1202434',
-  'Bridgecrew / Palo Alto Networks. (2025). Checkov: Static Code Analysis Tool for Infrastructure as Code (IaC). https://www.checkov.io/',
-  'Gitleaks. (2025). Gitleaks: Protect and Discover Secrets Using Gitleaks in Git Repositories. https://github.com/gitleaks/gitleaks',
-  'ISACA. (2019). COBIT 2019 Framework: Governance and Management Objectives. ISACA.',
-  'International Organization for Standardization (ISO). (2022). ISO/IEC 27001:2022 Information security, cybersecurity and privacy protection — Information security management systems — Requirements.',
-  'National Institute of Standards and Technology (NIST). (2020). Security and Privacy Controls for Information Systems and Organizations (NIST Special Publication 800-53, Revision 5). U.S. Department of Commerce. https://doi.org/10.6028/NIST.SP.800-53r5'
-];
-
-refs.forEach((r) => {
-  doc.font('Arial').fontSize(10.5).fillColor(COLORS.darkText)
-    .text(r, doc.page.margins.left + 16, doc.y, {
-      width: CONTENT_WIDTH - 16,
-      indent: -16,
-      align: 'justify',
-      lineGap: 2
-    });
-  doc.moveDown(0.5);
-});
-
-// ============================================================================
-// ENCABEZADOS Y PIES DE PÁGINA (solo en páginas de cuerpo y referencias)
+// ENCABEZADOS Y PIES DE PÁGINA
 // ============================================================================
 const range = doc.bufferedPageRange();
 const totalPages = range.count;
-const bodyPagesCount = totalPages - 2; // sin portada (p1) ni referencias (ultima)
 
-for (let i = 1; i < totalPages; i++) {
+for (let i = 0; i < totalPages; i++) {
   doc.switchToPage(i);
   const savedBottom = doc.page.margins.bottom;
   doc.page.margins.bottom = 0;
 
-  // Header
-  doc.font('Arial').fontSize(8).fillColor(COLORS.muted)
-    .text('TI3062 — Gestión de Seguridad de la Información | FinLogix Austral SpA (DevSecOps Multi-AZ)', 56, 26, {
-      width: CONTENT_WIDTH,
-      align: 'right'
-    });
-  doc.strokeColor(COLORS.border).lineWidth(0.5)
-    .moveTo(56, 38).lineTo(56 + CONTENT_WIDTH, 38).stroke();
+  if (i > 0) {
+    // Header (desde pagina 2; pagina 1 lleva la portada compacta)
+    doc.font('Arial').fontSize(8).fillColor(COLORS.muted)
+      .text('TI3062 — Gestión de Seguridad de la Información | FinLogix Austral SpA (DevSecOps Multi-AZ)', 52, 24, {
+        width: CONTENT_WIDTH,
+        align: 'right'
+      });
+    doc.strokeColor(COLORS.border).lineWidth(0.5)
+      .moveTo(52, 36).lineTo(52 + CONTENT_WIDTH, 36).stroke();
+  }
 
   // Footer
-  const footerLabel = i < totalPages - 1
-    ? `Página ${i} de ${bodyPagesCount} (Cuerpo Técnico)`
-    : 'Referencias Bibliográficas y Normativas';
+  const footerLabel = `Página ${i + 1} de ${totalPages}`;
   doc.strokeColor(COLORS.border).lineWidth(0.5)
-    .moveTo(56, doc.page.height - 40).lineTo(56 + CONTENT_WIDTH, doc.page.height - 40).stroke();
+    .moveTo(52, doc.page.height - 38).lineTo(52 + CONTENT_WIDTH, doc.page.height - 38).stroke();
   doc.font('Arial').fontSize(8).fillColor(COLORS.muted)
-    .text(REPO_URL, 56, doc.page.height - 33, { width: 280 })
-    .text(footerLabel, 56 + CONTENT_WIDTH - 200, doc.page.height - 33, { width: 200, align: 'right' });
+    .text(REPO_URL, 52, doc.page.height - 31, { width: 280 })
+    .text(footerLabel, 52 + CONTENT_WIDTH - 200, doc.page.height - 31, { width: 200, align: 'right' });
 
   doc.page.margins.bottom = savedBottom;
 }
@@ -766,5 +728,5 @@ doc.end();
 
 stream.on('finish', () => {
   console.log(`PDF generado: ${OUTPUT_PDF}`);
-  console.log(`Total páginas: ${totalPages} (Portada: 1 | Cuerpo: ${bodyPagesCount} | Referencias: 1)`);
+  console.log(`Total páginas: ${totalPages}`);
 });
