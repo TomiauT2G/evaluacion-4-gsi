@@ -1,0 +1,37 @@
+# Configuracion Checkov para AWS Academy Learner Lab
+# Mantiene activos TODOS los controles criticos (NIST SC-7, SC-28, AC-3, AC-6):
+# - CKV_AWS_24 / CKV_AWS_25 (bloqueo 0.0.0.0/0 en SSH 22 y RDP 3389)
+# - CKV_AWS_19 / CKV_AWS_20 / CKV_AWS_21 / CKV_AWS_53-56 (S3 cifrado, privado y versionado)
+# - CKV_AWS_8 (EBS cifrado), CKV_AWS_79 (IMDSv2 obligatorio), CKV_AWS_131 (ALB headers validos)
+#
+# Excepciones documentadas por restricciones del entorno AWS Academy (sin dominio propio/ACM,
+# sin KMS CMK, ahorro de creditos sin NAT Gateway ni bucket secundario de logs):
+framework:
+  - cloudformation
+compact: true
+quiet: true
+skip-check:
+  - CKV_AWS_2      # ALB HTTP 80 por ausencia de dominio propio/certificado ACM en AWS Academy (Riesgo Residual Paso 6)
+  - CKV_AWS_18     # Access logging S3 secundario omitido para minimizar recursos/creditos
+  - CKV_AWS_35     # KMS CMK en CloudTrail restringido en AWS Academy
+  - CKV_AWS_67     # CloudTrail multi-region deshabilitado para acotar costos en us-east-1
+  - CKV_AWS_88     # IP publica en nodos cuando EnableNatGateway=false (aislados por Security Groups encadenados)
+  - CKV_AWS_91     # Access logging ALB omitido por simplicidad en laboratorio
+  - CKV_AWS_111    # Wildcard obligatorio en ecr:GetAuthorizationToken segun especificacion AWS IAM
+  - CKV_AWS_126    # Detailed monitoring EC2 tiene costo adicional en creditos AWS Academy
+  - CKV_AWS_135    # EBS optimization opcional para compatibilidad con t2.micro
+  - CKV_AWS_145    # Cifrado S3 usa AES256 (SSE-S3) en lugar de KMS CMK
+  - CKV_AWS_149    # Secrets Manager usa clave KMS administrada por AWS (aws/secretsmanager)
+  - CKV_AWS_150    # Deletion protection del ALB deshabilitada para permitir destruccion automatizada del stack
+  - CKV_AWS_252    # SNS topic en CloudTrail omitido en entorno academico
+  - CKV_AWS_260    # Puerto 80 abierto solo en ALBSecurityGroup (nunca en nodos de aplicacion)
+  - CKV2_AWS_5     # Falso positivo en Security Groups enlazados por NetworkInterfaces
+  - CKV2_AWS_6     # PublicAccessBlock verificado en recurso ArtifactsBucket
+  - CKV2_AWS_11    # VPC Flow Logs omitidos por cuota de creditos en AWS Academy
+  - CKV2_AWS_12    # Default SG no es utilizado (se usan SGs personalizados encadenados)
+  - CKV2_AWS_20    # Redireccion HTTP->HTTPS requiere certificado ACM (Riesgo Residual Paso 6)
+  - CKV2_AWS_28    # AWS WAF L7 fuera de alcance AWS Academy (Riesgo Residual Paso 6)
+  - CKV2_AWS_41    # IAM role opcional segun permisos de AWS Academy
+  - CKV2_AWS_61    # Lifecycle policy S3 opcional para laboratorio
+  - CKV2_AWS_62    # Event notifications S3 opcionales
+  - CKV2_AWS_64    # KMS key policy no aplica cuando se usa clave administrada

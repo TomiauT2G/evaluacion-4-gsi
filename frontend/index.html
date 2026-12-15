@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogixPortal | FinLogix Austral SpA</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 980px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px;
+      flex-wrap: wrap; gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: bold;
+      background: #14532d; color: #bbf7d0; border: 1px solid var(--ok);
+    }
+    .badge.err { background: #7f1d1d; color: #fecaca; border-color: var(--err); }
+    .grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 20px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 1.1rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); margin-bottom: 12px;
+    }
+    button {
+      background: var(--accent); color: #0f172a; border: none; border-radius: 6px;
+      padding: 10px 16px; font-weight: bold; cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: #334155; color: var(--text); margin-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .status { font-size: 0.85rem; margin-top: 10px; color: var(--muted); }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .pill {
+      padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: bold;
+      background: #0c4a6e; color: #bae6fd;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>LogixPortal — FinLogix Austral SpA</h1>
+        <p class="subtitle">Portal de Liquidación y Trazabilidad de Carga | Arquitectura Multi-AZ DevSecOps</p>
+      </div>
+      <div id="healthBadge" class="badge">Verificando API...</div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Autenticación Segura</h2>
+        <form id="loginForm">
+          <label for="username">Usuario Corporativo</label>
+          <input id="username" type="email" placeholder="operador@finlogix.cl" required />
+          <label for="password">Contraseña (AWS Secrets Manager)</label>
+          <input id="password" type="password" placeholder="Ingrese credencial" required />
+          <button type="submit">Iniciar Sesión</button>
+          <button type="button" id="logoutBtn" class="secondary">Salir</button>
+        </form>
+        <p id="authStatus" class="status">Sin sesión activa. Las credenciales se validan vía LogixPay-API.</p>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2>Liquidaciones de Transporte</h2>
+          <button type="button" id="refreshBtn" class="secondary">Actualizar</button>
+        </div>
+        <p id="liqMeta" class="status">Inicie sesión para consultar /api/v1/liquidaciones</p>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Guía</th>
+              <th>Transportista</th>
+              <th>Ruta</th>
+              <th>Monto (CLP)</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="liqBody">
+            <tr><td colspan="6" style="color:#94a3b8;">Sin datos cargados.</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let jwtToken = sessionStorage.getItem('logix_jwt') || '';
+
+    async function checkHealth() {
+      const badge = document.getElementById('healthBadge');
+      try {
+        const res = await fetch('/health');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        badge.textContent = `API OK | AZ: ${data.availabilityZone}`;
+        badge.className = 'badge';
+      } catch (err) {
+        badge.textContent = 'API No Disponible';
+        badge.className = 'badge err';
+      }
+    }
+
+    async function loadLiquidaciones() {
+      const meta = document.getElementById('liqMeta');
+      const tbody = document.getElementById('liqBody');
+      if (!jwtToken) {
+        meta.textContent = 'Inicie sesión para consultar /api/v1/liquidaciones';
+        meta.className = 'status';
+        tbody.innerHTML = '<tr><td colspan="6" style="color:#94a3b8;">Acceso protegido (requiere JWT).</td></tr>';
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/v1/liquidaciones', {
+          headers: { Authorization: 'Bearer ' + jwtToken }
+        });
+        if (!res.ok) {
+          throw new Error('Acceso denegado (HTTP ' + res.status + ')');
+        }
+        const data = await res.json();
+        meta.textContent = `Usuario: ${data.usuario} | Atendido por AZ: ${data.availabilityZone} | Registros: ${data.total}`;
+        meta.className = 'status ok';
+        tbody.innerHTML = data.liquidaciones.map((l) => `
+          <tr>
+            <td>${l.id}</td>
+            <td>${l.guiaDespacho}</td>
+            <td>${l.transportista}</td>
+            <td>${l.ruta}</td>
+            <td>$${Number(l.montoCLP).toLocaleString('es-CL')}</td>
+            <td><span class="pill">${l.estado}</span></td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        meta.textContent = err.message;
+        meta.className = 'status err';
+      }
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const status = document.getElementById('authStatus');
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+      status.textContent = 'Validando credenciales...';
+      status.className = 'status';
+
+      try {
+        const res = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error de autenticación');
+        jwtToken = data.accessToken;
+        sessionStorage.setItem('logix_jwt', jwtToken);
+        status.textContent = `Sesión iniciada correctamente (AZ: ${data.availabilityZone})`;
+        status.className = 'status ok';
+        document.getElementById('password').value = '';
+        await loadLiquidaciones();
+      } catch (err) {
+        status.textContent = err.message;
+        status.className = 'status err';
+      }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      jwtToken = '';
+      sessionStorage.removeItem('logix_jwt');
+      document.getElementById('authStatus').textContent = 'Sesión cerrada.';
+      document.getElementById('authStatus').className = 'status';
+      loadLiquidaciones();
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', () => {
+      checkHealth();
+      loadLiquidaciones();
+    });
+
+    checkHealth();
+    if (jwtToken) loadLiquidaciones();
+  </script>
+</body>
+</html>

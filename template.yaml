@@ -1,0 +1,839 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  FinLogix Austral SpA - Infraestructura Multi-AZ endurecida en AWS (VPC 10.20.0.0/16,
+  ALB, 2 nodos EC2 con contenedores Docker no-root, Security Groups encadenados,
+  Secrets Manager, S3 cifrado/versionado/privado, IAM minimo privilegio y CloudTrail).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: Configuracion General
+        Parameters:
+          - ProjectName
+          - EnvironmentName
+          - InstanceType
+          - LatestAmiId
+      - Label:
+          default: Red y Aislamiento
+        Parameters:
+          - EnableNatGateway
+      - Label:
+          default: Imagenes de Contenedores y Repositorio
+        Parameters:
+          - RepoUrl
+          - FrontendImage
+          - BackendImage
+      - Label:
+          default: Seguridad y Compatibilidad AWS Academy
+        Parameters:
+          - UseExistingInstanceProfile
+          - ExistingInstanceProfileName
+          - EnableCloudTrailResource
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: finlogix
+    MaxLength: 16
+    AllowedPattern: '^[a-z0-9-]+$'
+    Description: Prefijo identificador del proyecto (solo minusculas, numeros y guiones, max 16 caracteres).
+
+  EnvironmentName:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - qa
+      - prod
+    Description: Entorno de despliegue.
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+    Description: Tipo de instancia EC2 para los nodos de computo Multi-AZ.
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: AMI oficial actualizada de Amazon Linux 2023 obtenida desde SSM.
+
+  EnableNatGateway:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Si es 'true', crea NAT Gateway para subredes privadas estrictas. Si es 'false'
+      (recomendado en AWS Academy para ahorrar creditos), aisla los nodos mediante
+      Security Groups encadenados bloqueando todo acceso directo desde 0.0.0.0/0.
+
+  RepoUrl:
+    Type: String
+    Default: https://github.com/TomiauT2G/evaluacion-4-gsi.git
+    Description: >-
+      Repositorio publico Git usado como respaldo automatico para construir las
+      imagenes Docker no-root si aun no estan disponibles en el registry.
+
+  FrontendImage:
+    Type: String
+    Default: ghcr.io/tomiaut2g/evaluacion-4-gsi/logixportal:latest
+    Description: Imagen Docker no-root del Frontend (LogixPortal, puerto 8080).
+
+  BackendImage:
+    Type: String
+    Default: ghcr.io/tomiaut2g/evaluacion-4-gsi/logixpay-api:latest
+    Description: Imagen Docker no-root del Backend (LogixPay-API, puerto 3000).
+
+  UseExistingInstanceProfile:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Usar 'true' en AWS Academy Learner Lab (utiliza LabInstanceProfile).
+      Cambiar a 'false' en cuentas AWS con permisos IAM para crear rol dedicado de minimo privilegio.
+
+  ExistingInstanceProfileName:
+    Type: String
+    Default: LabInstanceProfile
+    Description: Nombre del IAM Instance Profile preexistente (LabInstanceProfile en AWS Academy).
+
+  EnableCloudTrailResource:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >-
+      Cambiar a 'true' si la cuenta permite cloudtrail:CreateTrail. En AWS Academy
+      donde CreateTrail suele estar restringido, dejar en 'false' y usar CloudTrail Event History.
+
+Conditions:
+  UseNatGateway: !Equals [!Ref EnableNatGateway, 'true']
+  UseChainedSgOnly: !Equals [!Ref EnableNatGateway, 'false']
+  CreateCustomIamRole: !Equals [!Ref UseExistingInstanceProfile, 'false']
+  CreateCloudTrail: !Equals [!Ref EnableCloudTrailResource, 'true']
+
+Resources:
+  # ============================================================================
+  # 1. RED MULTI-AZ: VPC 10.20.0.0/16, SUBREDES Y ENRUTAMIENTO (NIST SC-7)
+  # ============================================================================
+  LogixVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-vpc'
+        - Key: Project
+          Value: FinLogix-Austral
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-igw'
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref LogixVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # Subredes Publicas (exclusivas para el Application Load Balancer)
+  PublicSubnetAZ1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref LogixVPC
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.20.1.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-public-az1'
+        - Key: Tier
+          Value: Public-ALB
+
+  PublicSubnetAZ2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref LogixVPC
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.20.2.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-public-az2'
+        - Key: Tier
+          Value: Public-ALB
+
+  # Subredes de Aplicacion (aisladas por Security Groups encadenados o NAT Gateway)
+  AppSubnetAZ1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref LogixVPC
+      AvailabilityZone: us-east-1a
+      CidrBlock: 10.20.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-app-az1'
+        - Key: Tier
+          Value: Application
+
+  AppSubnetAZ2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref LogixVPC
+      AvailabilityZone: us-east-1b
+      CidrBlock: 10.20.12.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-app-az2'
+        - Key: Tier
+          Value: Application
+
+  # NAT Gateway opcional (solo si EnableNatGateway=true)
+  NatGatewayEIP:
+    Type: AWS::EC2::EIP
+    Condition: UseNatGateway
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-nat-eip'
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Condition: UseNatGateway
+    Properties:
+      AllocationId: !GetAtt NatGatewayEIP.AllocationId
+      SubnetId: !Ref PublicSubnetAZ1
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-nat'
+
+  # Tablas de Rutas
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref LogixVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-public-rt'
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetAZ1RouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetAZ1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetAZ2RouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetAZ2
+      RouteTableId: !Ref PublicRouteTable
+
+  AppRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref LogixVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-app-rt'
+
+  AppRouteViaNat:
+    Type: AWS::EC2::Route
+    Condition: UseNatGateway
+    Properties:
+      RouteTableId: !Ref AppRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  AppRouteViaIgw:
+    Type: AWS::EC2::Route
+    Condition: UseChainedSgOnly
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref AppRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  AppSubnetAZ1RouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref AppSubnetAZ1
+      RouteTableId: !Ref AppRouteTable
+
+  AppSubnetAZ2RouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref AppSubnetAZ2
+      RouteTableId: !Ref AppRouteTable
+
+  # ============================================================================
+  # 2. SECURITY GROUPS ENCADENADOS (NIST SC-7 - CERO ACCESO DIRECTO A NODOS)
+  # ============================================================================
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security Group de nodos de aplicacion - solo acepta trafico encadenado desde el ALB
+      VpcId: !Ref LogixVPC
+      SecurityGroupEgress:
+        - Description: Salida HTTPS para descarga de imagenes Docker, parches OS y APIs AWS (Secrets/S3/SSM)
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-app-sg'
+
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security Group del ALB - acepta HTTP publico y solo reenvia al SG de Aplicacion
+      VpcId: !Ref LogixVPC
+      SecurityGroupIngress:
+        - Description: Trafico HTTP entrante desde clientes hacia el ALB
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - Description: Reenvio desde ALB al contenedor Frontend (LogixPortal)
+          IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          DestinationSecurityGroupId: !Ref AppSecurityGroup
+        - Description: Reenvio desde ALB al contenedor Backend (LogixPay-API)
+          IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          DestinationSecurityGroupId: !Ref AppSecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-alb-sg'
+
+  # Reglas de entrada encadenadas sin dependencia circular (ALB SG -> App SG)
+  AppIngressFrontendFromALB:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AppSecurityGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      SourceSecurityGroupId: !Ref ALBSecurityGroup
+      Description: Permite Frontend unicamente desde el SG del ALB
+
+  AppIngressBackendFromALB:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AppSecurityGroup
+      IpProtocol: tcp
+      FromPort: 3000
+      ToPort: 3000
+      SourceSecurityGroupId: !Ref ALBSecurityGroup
+      Description: Permite Backend API unicamente desde el SG del ALB
+
+  # ============================================================================
+  # 3. SECRETOS CIFRADOS EN AWS SECRETS MANAGER (NIST IA-5, SC-28)
+  # ============================================================================
+  JwtSigningSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${ProjectName}/${EnvironmentName}/jwt-signing-key'
+      Description: Llave secreta generada automaticamente para firma de tokens JWT en LogixPay-API
+      GenerateSecretString:
+        SecretStringTemplate: '{"issuer":"logixpay-api"}'
+        GenerateStringKey: jwt_secret
+        PasswordLength: 48
+        ExcludePunctuation: true
+      Tags:
+        - Key: Project
+          Value: FinLogix-Austral
+
+  AppAuthSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${ProjectName}/${EnvironmentName}/auth-credentials'
+      Description: Credenciales cifradas de autenticacion para pruebas del endpoint /api/v1/auth/login
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"operador@finlogix.cl"}'
+        GenerateStringKey: password
+        PasswordLength: 24
+        ExcludePunctuation: true
+      Tags:
+        - Key: Project
+          Value: FinLogix-Austral
+
+  # ============================================================================
+  # 4. BUCKET S3 CIFRADO, VERSIONADO Y PRIVADO (NIST AC-3, SC-28)
+  # ============================================================================
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub '${ProjectName}-artifacts-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-artifacts'
+        - Key: Project
+          Value: FinLogix-Austral
+
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt ArtifactsBucket.Arn
+              - !Sub '${ArtifactsBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+          # Control explicito (NIST AC-6): impide a los nodos EC2 borrar el bucket o versiones
+          - Sid: DenyBucketDeletionFromAppNodes
+            Effect: Deny
+            Principal: '*'
+            Action:
+              - 's3:DeleteBucket'
+              - 's3:DeleteBucketPolicy'
+              - 's3:DeleteObjectVersion'
+            Resource:
+              - !GetAtt ArtifactsBucket.Arn
+              - !Sub '${ArtifactsBucket.Arn}/*'
+            Condition:
+              StringLike:
+                'aws:PrincipalArn':
+                  - !Sub 'arn:aws:sts::${AWS::AccountId}:assumed-role/LabRole/*'
+                  - !Sub 'arn:aws:sts::${AWS::AccountId}:assumed-role/${ProjectName}-${EnvironmentName}-app-role/*'
+          - !If
+            - CreateCloudTrail
+            - Sid: AWSCloudTrailAclCheck
+              Effect: Allow
+              Principal:
+                Service: cloudtrail.amazonaws.com
+              Action: 's3:GetBucketAcl'
+              Resource: !GetAtt ArtifactsBucket.Arn
+            - !Ref AWS::NoValue
+          - !If
+            - CreateCloudTrail
+            - Sid: AWSCloudTrailWrite
+              Effect: Allow
+              Principal:
+                Service: cloudtrail.amazonaws.com
+              Action: 's3:PutObject'
+              Resource: !Sub '${ArtifactsBucket.Arn}/cloudtrail/AWSLogs/${AWS::AccountId}/*'
+              Condition:
+                StringEquals:
+                  's3:x-amz-acl': bucket-owner-full-control
+            - !Ref AWS::NoValue
+
+  # ============================================================================
+  # 5. IDENTIDAD Y MINIMO PRIVILEGIO IAM (NIST AC-2, AC-6)
+  # ============================================================================
+  AppInstanceRole:
+    Type: AWS::IAM::Role
+    Condition: CreateCustomIamRole
+    Properties:
+      RoleName: !Sub '${ProjectName}-${EnvironmentName}-app-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: 'sts:AssumeRole'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: LogixAppLeastPrivilegePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOnlyAppSecrets
+                Effect: Allow
+                Action:
+                  - 'secretsmanager:GetSecretValue'
+                Resource:
+                  - !Ref JwtSigningSecret
+                  - !Ref AppAuthSecret
+              - Sid: ReadWriteArtifactsWithoutDelete
+                Effect: Allow
+                Action:
+                  - 's3:GetObject'
+                  - 's3:PutObject'
+                  - 's3:ListBucket'
+                Resource:
+                  - !GetAtt ArtifactsBucket.Arn
+                  - !Sub '${ArtifactsBucket.Arn}/*'
+              - Sid: PullEcrImagesReadOnly
+                Effect: Allow
+                Action:
+                  - 'ecr:GetAuthorizationToken'
+                  - 'ecr:BatchCheckLayerAvailability'
+                  - 'ecr:GetDownloadUrlForLayer'
+                  - 'ecr:BatchGetImage'
+                Resource: '*'
+
+  AppInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: CreateCustomIamRole
+    Properties:
+      InstanceProfileName: !Sub '${ProjectName}-${EnvironmentName}-app-profile'
+      Roles:
+        - !Ref AppInstanceRole
+
+  # ============================================================================
+  # 6. AUDITORIA CENTRALIZADA: AWS CLOUDTRAIL (NIST AU-2, AU-12)
+  # ============================================================================
+  LogixCloudTrail:
+    Type: AWS::CloudTrail::Trail
+    Condition: CreateCloudTrail
+    DependsOn: ArtifactsBucketPolicy
+    Properties:
+      TrailName: !Sub '${ProjectName}-${EnvironmentName}-trail'
+      S3BucketName: !Ref ArtifactsBucket
+      S3KeyPrefix: cloudtrail
+      IsLogging: true
+      IncludeGlobalServiceEvents: true
+      IsMultiRegionTrail: false
+      EnableLogFileValidation: true
+
+  # ============================================================================
+  # 7. NODOS DE COMPUTO MULTI-AZ CON CONTENEDORES ENDURECIDOS
+  # ============================================================================
+  AppInstanceAZ1:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - InternetGatewayAttachment
+      - AppSubnetAZ1RouteAssociation
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !If
+        - CreateCustomIamRole
+        - !Ref AppInstanceProfile
+        - !Ref ExistingInstanceProfileName
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 20
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref AppSubnetAZ1
+          GroupSet:
+            - !Ref AppSecurityGroup
+          AssociatePublicIpAddress: !If [UseNatGateway, false, true]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf update -y
+          dnf install -y docker git
+          systemctl enable --now docker
+
+          # Intenta descargar imagenes verificadas por Trivy desde GHCR; si no estan
+          # disponibles aun, clona el repo abierto y construye los Dockerfiles no-root.
+          if ! docker pull "${BackendImage}" || ! docker pull "${FrontendImage}"; then
+            rm -rf /opt/finlogix
+            git clone --depth 1 "${RepoUrl}" /opt/finlogix
+            docker build -t "${BackendImage}" /opt/finlogix/backend
+            docker build -t "${FrontendImage}" /opt/finlogix/frontend
+          fi
+
+          docker rm -f logixpay-api logixportal 2>/dev/null || true
+
+          docker run -d --name logixpay-api --restart unless-stopped \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -p 3000:3000 \
+            -e AWS_REGION="${AWS::Region}" \
+            -e JWT_SECRET_ARN="${JwtSigningSecret}" \
+            -e AUTH_SECRET_ARN="${AppAuthSecret}" \
+            -e ARTIFACTS_BUCKET="${ArtifactsBucket}" \
+            -e AVAILABILITY_ZONE="us-east-1a" \
+            "${BackendImage}"
+
+          docker run -d --name logixportal --restart unless-stopped \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /var/cache/nginx:rw,noexec,nosuid \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -p 8080:8080 \
+            "${FrontendImage}"
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-node-az1'
+        - Key: Project
+          Value: FinLogix-Austral
+
+  AppInstanceAZ2:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - InternetGatewayAttachment
+      - AppSubnetAZ2RouteAssociation
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !If
+        - CreateCustomIamRole
+        - !Ref AppInstanceProfile
+        - !Ref ExistingInstanceProfileName
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 20
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref AppSubnetAZ2
+          GroupSet:
+            - !Ref AppSecurityGroup
+          AssociatePublicIpAddress: !If [UseNatGateway, false, true]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf update -y
+          dnf install -y docker git
+          systemctl enable --now docker
+
+          # Intenta descargar imagenes verificadas por Trivy desde GHCR; si no estan
+          # disponibles aun, clona el repo abierto y construye los Dockerfiles no-root.
+          if ! docker pull "${BackendImage}" || ! docker pull "${FrontendImage}"; then
+            rm -rf /opt/finlogix
+            git clone --depth 1 "${RepoUrl}" /opt/finlogix
+            docker build -t "${BackendImage}" /opt/finlogix/backend
+            docker build -t "${FrontendImage}" /opt/finlogix/frontend
+          fi
+
+          docker rm -f logixpay-api logixportal 2>/dev/null || true
+
+          docker run -d --name logixpay-api --restart unless-stopped \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -p 3000:3000 \
+            -e AWS_REGION="${AWS::Region}" \
+            -e JWT_SECRET_ARN="${JwtSigningSecret}" \
+            -e AUTH_SECRET_ARN="${AppAuthSecret}" \
+            -e ARTIFACTS_BUCKET="${ArtifactsBucket}" \
+            -e AVAILABILITY_ZONE="us-east-1b" \
+            "${BackendImage}"
+
+          docker run -d --name logixportal --restart unless-stopped \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /var/cache/nginx:rw,noexec,nosuid \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -p 8080:8080 \
+            "${FrontendImage}"
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-node-az2'
+        - Key: Project
+          Value: FinLogix-Austral
+
+  # ============================================================================
+  # 8. ALTA DISPONIBILIDAD: APPLICATION LOAD BALANCER Y TARGET GROUPS
+  # ============================================================================
+  LogixALB:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub '${ProjectName}-${EnvironmentName}-alb'
+      Scheme: internet-facing
+      Type: application
+      IpAddressType: ipv4
+      Subnets:
+        - !Ref PublicSubnetAZ1
+        - !Ref PublicSubnetAZ2
+      SecurityGroups:
+        - !Ref ALBSecurityGroup
+      LoadBalancerAttributes:
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: 'true'
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${EnvironmentName}-alb'
+        - Key: Project
+          Value: FinLogix-Austral
+
+  FrontendTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub '${ProjectName}-${EnvironmentName}-fe-tg'
+      VpcId: !Ref LogixVPC
+      Protocol: HTTP
+      Port: 8080
+      TargetType: instance
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: '200'
+      Targets:
+        - Id: !Ref AppInstanceAZ1
+          Port: 8080
+        - Id: !Ref AppInstanceAZ2
+          Port: 8080
+
+  BackendTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub '${ProjectName}-${EnvironmentName}-be-tg'
+      VpcId: !Ref LogixVPC
+      Protocol: HTTP
+      Port: 3000
+      TargetType: instance
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: '200'
+      Targets:
+        - Id: !Ref AppInstanceAZ1
+          Port: 3000
+        - Id: !Ref AppInstanceAZ2
+          Port: 3000
+
+  ALBHttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LogixALB
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref FrontendTargetGroup
+
+  ALBBackendRoutingRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref ALBHttpListener
+      Priority: 10
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values:
+              - /api/*
+              - /health
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref BackendTargetGroup
+
+Outputs:
+  ALBDnsName:
+    Description: DNS publico del Application Load Balancer
+    Value: !GetAtt LogixALB.DNSName
+
+  FrontendUrl:
+    Description: URL del Portal Web (LogixPortal)
+    Value: !Sub 'http://${LogixALB.DNSName}/'
+
+  BackendHealthUrl:
+    Description: Endpoint de salud del Backend (LogixPay-API)
+    Value: !Sub 'http://${LogixALB.DNSName}/health'
+
+  BackendApiUrl:
+    Description: URL base de la API de liquidaciones
+    Value: !Sub 'http://${LogixALB.DNSName}/api/v1/liquidaciones'
+
+  VpcId:
+    Description: ID de la VPC personalizada (10.20.0.0/16)
+    Value: !Ref LogixVPC
+
+  AppInstanceAZ1Id:
+    Description: ID de instancia EC2 en us-east-1a
+    Value: !Ref AppInstanceAZ1
+
+  AppInstanceAZ1PrivateIp:
+    Description: IP privada de instancia EC2 en us-east-1a
+    Value: !GetAtt AppInstanceAZ1.PrivateIp
+
+  AppInstanceAZ1PublicIp:
+    Condition: UseChainedSgOnly
+    Description: IP publica del nodo AZ1 (solo para verificar bloqueo directo en Prueba 3)
+    Value: !GetAtt AppInstanceAZ1.PublicIp
+
+  AppInstanceAZ2Id:
+    Description: ID de instancia EC2 en us-east-1b
+    Value: !Ref AppInstanceAZ2
+
+  AppInstanceAZ2PrivateIp:
+    Description: IP privada de instancia EC2 en us-east-1b
+    Value: !GetAtt AppInstanceAZ2.PrivateIp
+
+  AppInstanceAZ2PublicIp:
+    Condition: UseChainedSgOnly
+    Description: IP publica del nodo AZ2 (solo para verificar bloqueo directo en Prueba 3)
+    Value: !GetAtt AppInstanceAZ2.PublicIp
+
+  ArtifactsBucketName:
+    Description: Nombre del bucket S3 cifrado y versionado
+    Value: !Ref ArtifactsBucket
+
+  JwtSigningSecretArn:
+    Description: ARN del secreto JWT en AWS Secrets Manager
+    Value: !Ref JwtSigningSecret
+
+  AppAuthSecretArn:
+    Description: ARN de las credenciales de autenticacion en AWS Secrets Manager
+    Value: !Ref AppAuthSecret
