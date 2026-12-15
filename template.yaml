@@ -301,6 +301,12 @@ Resources:
     Properties:
       GroupDescription: Security Group de nodos de aplicacion - solo acepta trafico encadenado desde el ALB
       VpcId: !Ref LogixVPC
+      SecurityGroupIngress:
+        - Description: PRUEBA SHIFT-LEFT INSEGURA - Puerto SSH abierto a 0.0.0.0/0 (debe bloquear Checkov CKV_AWS_24)
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
       SecurityGroupEgress:
         - Description: Salida HTTPS para descarga de imagenes Docker, parches OS y APIs AWS (Secrets/S3/SSM)
           IpProtocol: tcp
