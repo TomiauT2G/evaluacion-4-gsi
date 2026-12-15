@@ -448,7 +448,9 @@ Resources:
             Condition:
               StringLike:
                 'aws:PrincipalArn':
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/LabRole'
                   - !Sub 'arn:aws:sts::${AWS::AccountId}:assumed-role/LabRole/*'
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/${ProjectName}-${EnvironmentName}-app-role'
                   - !Sub 'arn:aws:sts::${AWS::AccountId}:assumed-role/${ProjectName}-${EnvironmentName}-app-role/*'
           - !If
             - CreateCloudTrail

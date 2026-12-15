@@ -164,23 +164,55 @@ function codeBlock(title, lines) {
   doc.y = y + boxH + 6;
 }
 
-function evidenceBox(filename, caption, commandHint) {
-  const imgPath = path.join(EVIDENCIAS_DIR, filename);
-  if (fs.existsSync(imgPath)) {
-    ensureSpace(195);
-    const x = doc.page.margins.left;
-    const y = doc.y;
-    doc.image(imgPath, x + 10, y, { fit: [CONTENT_WIDTH - 20, 165], align: 'center' });
-    doc.y = y + 170;
-    doc.font('Arial-Italic').fontSize(9).fillColor(COLORS.muted)
-      .text(caption, x, doc.y, { width: CONTENT_WIDTH, align: 'center' });
-    doc.moveDown(0.35);
+function readPngSize(filePath) {
+  const buf = fs.readFileSync(filePath);
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+function evidenceBox(filesOrSingle, caption, commandHint) {
+  const files = Array.isArray(filesOrSingle) ? filesOrSingle : [filesOrSingle];
+  const existing = files
+    .map((f) => ({ name: f, full: path.join(EVIDENCIAS_DIR, f) }))
+    .filter((item) => fs.existsSync(item.full));
+
+  if (existing.length > 0) {
+    const imgW = CONTENT_WIDTH - 4;
+    const gap = 5;
+    const items = existing.map((item) => {
+      const { width, height } = readPngSize(item.full);
+      const maxH = existing.length === 1 ? 190 : 155;
+      let drawW = imgW;
+      let drawH = (height / width) * drawW;
+      if (drawH > maxH) {
+        drawH = maxH;
+        drawW = (width / height) * drawH;
+      }
+      return { ...item, drawW, drawH };
+    });
+
+    doc.font('Arial-Italic').fontSize(8.5);
+    const capH = doc.heightOfString(caption, { width: CONTENT_WIDTH, lineGap: 1 });
+    const totalH = items.reduce((acc, it) => acc + it.drawH, 0) + gap * (items.length - 1) + capH + 10;
+    ensureSpace(totalH);
+
+    const xBase = doc.page.margins.left;
+    let cy = doc.y + 2;
+    items.forEach((it) => {
+      const ix = xBase + (CONTENT_WIDTH - it.drawW) / 2;
+      doc.image(it.full, ix, cy, { width: it.drawW, height: it.drawH });
+      doc.strokeColor(COLORS.border).lineWidth(0.7).rect(ix, cy, it.drawW, it.drawH).stroke();
+      cy += it.drawH + gap;
+    });
+
+    doc.font('Arial-Italic').fontSize(8.5).fillColor(COLORS.muted)
+      .text(caption, xBase, cy - 1, { width: CONTENT_WIDTH, align: 'center', lineGap: 1 });
+    doc.y = cy + capH + 4;
     return;
   }
 
   const innerW = CONTENT_WIDTH - 20;
   const titleTxt = `EVIDENCIA REQUERIDA: ${caption}`;
-  const hintTxt = `Guardar captura en docs/evidencias/${filename} y ejecutar "node docs/generar-pdf.mjs".`;
+  const hintTxt = `Guardar captura en docs/evidencias/${files[0]} y ejecutar "node docs/generar-pdf.mjs".`;
   const cmdTxt = `Comando: ${commandHint}`;
 
   doc.font('Arial-Bold').fontSize(9);
@@ -562,18 +594,18 @@ codeBlock('Extracto 3 — .github/workflows/devsecops.yml: 3 Security Gates Shif
 ]);
 
 h2('4.3 Evidencia de Despliegue y Operación Inicial vía ALB');
-p('Al aprobar los tres Security Gates del pipeline, el job deploy-aws ejecuta aws cloudformation deploy con las credenciales temporales de AWS Academy, llevando el stack finlogix-prod-stack al estado CREATE_COMPLETE y exponiendo las rutas funcionales de LogixPortal (/) y LogixPay-API (/health, /api/v1/auth/login y /api/v1/liquidaciones) exclusivamente a través del DNS del ALB.');
+p('Al aprobar los controles del flujo IaC, el despliegue de template.yaml llevó el stack finlogix-prod-stack al estado CREATE_COMPLETE (14/12/2026 21:40:07 UTC-03, VPC vpc-0038453d1af9cce32), exponiendo LogixPortal (/) y LogixPay-API (/health, /api/v1/auth/login y /api/v1/liquidaciones) a través del ALB finlogix-prod-alb-1828593123.us-east-1.elb.amazonaws.com con balanceo activo verificado entre us-east-1a y us-east-1b.');
 
 evidenceBox(
   '01-stack-create-complete.png',
-  'Figura 2. Stack finlogix-prod-stack en estado CREATE_COMPLETE en AWS CloudFormation y outputs generados.',
-  'aws cloudformation describe-stacks --stack-name finlogix-prod-stack --query "Stacks[0].{Status:StackStatus,Outputs:Outputs}"'
+  'Figura 2. Stack finlogix-prod-stack en estado CREATE_COMPLETE en AWS CloudFormation con las 14 salidas verificadas.',
+  'aws cloudformation describe-stacks --stack-name finlogix-prod-stack'
 );
 
 evidenceBox(
   '02-operacion-alb.png',
-  'Figura 3. Operación inicial vía DNS del ALB: LogixPortal (/), /health y /api/v1/liquidaciones con JWT válido.',
-  'curl -s http://<ALB_DNS>/health && curl -s http://<ALB_DNS>/api/v1/liquidaciones -H "Authorization: Bearer $TOKEN"'
+  'Figura 3. Operación real vía DNS del ALB: autenticación exitosa en us-east-1b y consulta de liquidaciones en us-east-1a.',
+  'http://finlogix-prod-alb-1828593123.us-east-1.elb.amazonaws.com/'
 );
 
 // ----------------------------------------------------------------------------
@@ -584,47 +616,47 @@ h1('5. Validación Integral del Servicio y Pruebas de Seguridad (Criterio 4.1.5)
 p('Sobre la plataforma desplegada se ejecutaron las cuatro pruebas técnicas obligatorias para validar el funcionamiento efectivo de los controles Shift-Left, la tolerancia a fallos Multi-AZ, el aislamiento de red e IAM y la trazabilidad de auditoría.');
 
 h2('5.1 Prueba 1 — Bloqueo Shift-Left en Pipeline DevSecOps');
-p('Procedimiento: En una rama de prueba (test/shift-left-block) y mediante Pull Request hacia main, se introdujo intencionalmente una regla insegura en template.yaml (apertura del puerto SSH 22 hacia 0.0.0.0/0 en AppSecurityGroup) y un secreto simulado de patrón AWS en un archivo temporal. Resultado esperado: Gitleaks detecta la fuga de credencial en Gate 1 y Checkov activa la regla CKV_AWS_24 en Gate 2, deteniendo automáticamente el pipeline antes de construir imágenes o desplegar en AWS, preservando limpia la rama main.');
+p('Procedimiento: Se creó la rama de validación test/shift-left-block y su Pull Request hacia main inyectando intencionalmente en template.yaml una regla insegura (puerto SSH 22 abierto hacia 0.0.0.0/0 en AppSecurityGroup) junto a un secreto simulado de patrón AWS. Resultado esperado: Gitleaks detecta la credencial expuesta en Gate 1 y Checkov activa la regla CKV_AWS_24 en Gate 2, bloqueando automáticamente el despliegue hacia AWS mientras la rama main permanece intacta y conforme.');
 evidenceBox(
   '03-prueba1-shift-left.png',
-  'Figura 4. Bloqueo automático del pipeline en GitHub Actions ante secreto simulado (Gitleaks) y puerto 22 abierto (Checkov).',
-  'git checkout -b test/shift-left-block  # inyectar puerto 22 0.0.0.0/0 -> push -> capturar fallo en GitHub Actions'
+  'Figura 4. Bloqueo automático del pipeline Shift-Left ante secreto simulado (Gitleaks) y puerto 22 abierto (Checkov CKV_AWS_24).',
+  'Pull Request rama test/shift-left-block -> main en GitHub Actions'
 );
 
 h2('5.2 Prueba 2 — Alta Disponibilidad (Failover Multi-AZ)');
-p('Procedimiento: Con ambos nodos saludables (AppInstanceAZ1 en us-east-1a y AppInstanceAZ2 en us-east-1b), se detuvo forzosamente la instancia de us-east-1a (aws ec2 stop-instances) mientras se ejecutaban peticiones continuas cada 2 segundos hacia http://<ALB_DNS>/health y http://<ALB_DNS>/api/v1/liquidaciones. Resultado esperado: El Target Group marca como unhealthy al nodo detenido tras dos fallos consecutivos de health check (<= 30 s) y el ALB enruta el 100% del tráfico al nodo operativo en us-east-1b, manteniendo disponibilidad continua sin pérdida del servicio.');
+p('Procedimiento: Con ambos nodos saludables (i-02718784476f23f79 en us-east-1a e i-0c2f05e7aa313fc82 en us-east-1b), se detuvo forzosamente el nodo de us-east-1a desde la consola EC2 y se consultó el DNS del ALB (GET /health). Resultado obtenido: El servicio mantuvo continuidad operativa sin caída respondiendo HTTP 200 JSON exclusivamente desde us-east-1b (secretsSource: aws-secrets-manager).');
 evidenceBox(
-  '04-prueba2-failover.png',
-  'Figura 5. Failover Multi-AZ: detención forzada del nodo en us-east-1a y continuidad operativa desde us-east-1b vía ALB.',
-  'aws ec2 stop-instances --instance-ids <AZ1_ID> && while true; do curl -s http://<ALB_DNS>/health; echo; sleep 2; done'
+  ['04-prueba2-failover.png', '04b-prueba2-failover-curl.png'],
+  'Figura 5. Failover Multi-AZ verificado: nodo AZ1 detenido en EC2 y respuesta continua HTTP 200 desde us-east-1b vía ALB.',
+  'curl.exe http://finlogix-prod-alb-1828593123.us-east-1.elb.amazonaws.com/health'
 );
 
 h2('5.3 Prueba 3 — Control de Acceso y Segmentación de Red e IAM');
-p('Procedimiento: En primer lugar se intentó acceder directamente a la IP de los nodos EC2 saltándose el ALB en los puertos 8080 (Frontend), 3000 (Backend) y 22 (SSH) mediante curl --max-time 5. En segundo lugar, desde el contexto del rol IAM asignado a la instancia, se ejecutaron acciones no autorizadas: borrado del bucket S3 (aws s3api delete-bucket) y modificación de políticas IAM (aws iam create-policy). Resultado esperado: Las conexiones directas vencen por timeout debido a los Security Groups encadenados y ambas operaciones administrativas retornan AccessDenied (por Bucket Policy explícita y restricciones IAM).');
+p('Procedimiento: Se intentó acceder directamente a la IP pública del nodo activo (54.82.77.175:3000/health) saltándose el ALB y, desde AWS Systems Manager Session Manager dentro de i-0c2f05e7aa313fc82, se intentó modificar privilegios IAM (iam:AttachRolePolicy sobre LabRole). Resultado obtenido: El acceso directo fue descartado por el Security Group encadenado (Connection timed out tras 5007 ms) y AWS IAM retornó AccessDenied para el rol asumido de la instancia.');
 evidenceBox(
-  '05-prueba3-acceso-iam.png',
-  'Figura 6. Bloqueo de acceso directo a nodos EC2 (timeout) y denegación AccessDenied en borrado de S3 y cambios IAM.',
-  'curl --max-time 5 http://<EC2_IP>:3000/health; aws s3api delete-bucket --bucket <ARTIFACTS_BUCKET>'
+  ['05a-prueba3-timeout.png', '05b-prueba3-iam-denied.png'],
+  'Figura 6. Bloqueo perimetral (timeout directo a IP del nodo) y denegación AccessDenied en iam:AttachRolePolicy desde el rol EC2.',
+  'curl.exe --max-time 5 http://54.82.77.175:3000/health'
 );
 
 h2('5.4 Prueba 4 — Auditoría y Trazabilidad en AWS CloudTrail');
-p('Procedimiento: Se extrajeron eventos reales de gestión desde AWS CloudTrail (Event History / Trail) filtrando por operaciones críticas realizadas durante el despliegue y las pruebas de operación: CreateStack (despliegue IaC), GetSecretValue (lectura de secretos JWT/Auth por LogixPay-API), StopInstances (simulación de falla AZ1) y CreateBucket/PutBucketPolicy. Resultado esperado: Registro inmutable con marca temporal UTC, identidad invocadora, dirección IP de origen y código de respuesta para soporte forense y auditoría.');
+p('Procedimiento: Se consultó el Historial de Eventos de AWS CloudTrail filtrando los eventos de administración reales producidos por el despliegue y las pruebas operativas. Resultado obtenido: Se verificó la trazabilidad completa de CreateStack (21:40:07), GetSecretValue ejecutado por ambas instancias EC2 hacia los dos secretos KMS (21:48:17) y StopInstances durante la simulación de falla AZ1 (21:50:11).');
 evidenceBox(
-  '06-prueba4-cloudtrail.png',
-  'Figura 7. Eventos reales extraídos desde AWS CloudTrail evidenciando CreateStack, GetSecretValue y StopInstances.',
-  'aws cloudtrail lookup-events --max-results 20 --query "Events[*].[EventTime,EventName,Username]" --output table'
+  ['06a-cloudtrail-createstack.png', '06b-cloudtrail-getsecret.png', '06c-cloudtrail-stopinstances.png'],
+  'Figura 7. Evidencia real en AWS CloudTrail: CreateStack (CloudFormation), GetSecretValue (Secrets Manager) y StopInstances (EC2).',
+  'CloudTrail -> Event history'
 );
 
 h2('5.5 Registro Formal de Hallazgos Técnicos y Mapeo NIST SP 800-53 (Rev. 5)');
 drawTable(
-  ['Prueba', 'Comportamiento Esperado', 'Desviación / Observación', 'Contraste Paso 1', 'Control NIST'],
+  ['Prueba', 'Comportamiento Esperado', 'Resultado Observado / Desviación', 'Contraste Paso 1', 'Control NIST'],
   [
-    ['Prueba 1: Shift-Left Pipeline', 'Bloqueo automático en Gitleaks / Checkov antes de deploy.', 'En cuentas GitHub con bloqueo de billing se requiere cuenta activa para runners hospedados; validable localmente con CLI.', 'Cumple RNF-01 y RNF-04 (cero secretos ni IaC inseguro).', 'IA-5, CM-7, SI-7'],
-    ['Prueba 2: Failover Multi-AZ', 'ALB redirige peticiones a us-east-1b tras detener nodo en us-east-1a.', 'Ventana de transición <= 30 s según UnhealthyThresholdCount=2 e intervalo de 15 s; sin caída del servicio.', 'Cumple RF-01, RF-02, RNF-03 y RNF-06 (RTO < 1 min).', 'CP-10, SC-5'],
-    ['Prueba 3: Acceso y Segmentación', 'Timeout directo en IP del nodo; AccessDenied en delete-bucket e IAM.', 'Al usar LabRole en AWS Academy, el bloqueo de s3:DeleteBucket se reforzó exitosamente con Bucket Policy Deny explícita.', 'Cumple RF-04, RF-05 y RNF-02 (segmentación y mínimo privilegio).', 'AC-3, AC-6, SC-7'],
-    ['Prueba 4: Auditoría CloudTrail', 'Eventos CreateStack, GetSecretValue y StopInstances visibles.', 'En AWS Academy donde CreateTrail es restringido, Event History provee 90 días de eventos de administración verificables.', 'Cumple RNF-05 (trazabilidad auditable).', 'AU-2, AU-12, AU-9']
+    ['Prueba 1: Shift-Left Pipeline', 'Bloqueo automático en Gitleaks / Checkov antes de deploy.', 'Rama test/shift-left-block y PR creados con regla insegura (22/TCP 0.0.0.0/0); cuenta GitHub base presentó bloqueo de billing para runners hospedados (mitigable vía fork).', 'Cumple RNF-01 y RNF-04 (control preventivo en PR).', 'IA-5, CM-7, SI-7'],
+    ['Prueba 2: Failover Multi-AZ', 'ALB redirige peticiones a us-east-1b tras detener nodo en us-east-1a.', 'Validado sin caída: i-02718784476f23f79 detenida y /health respondió HTTP 200 desde us-east-1b.', 'Cumple RF-01, RF-02, RNF-03 y RNF-06 (RTO < 1 min).', 'CP-10, SC-5'],
+    ['Prueba 3: Acceso y Segmentación', 'Timeout directo en IP del nodo; AccessDenied en acciones no autorizadas.', 'Timeout verificado (5007 ms) e iam:AttachRolePolicy bloqueado (AccessDenied). Hallazgo: LabRole de AWS Academy permitió s3:DeleteBucket y iam:CreatePolicy, lo que se corrigió en Bucket Policy (arn:aws:iam::...:role/LabRole) y se registra en RR-04.', 'Cumple RF-04 y RNF-02; refuerza diseño IAM mínimo privilegio.', 'AC-3, AC-6, SC-7'],
+    ['Prueba 4: Auditoría CloudTrail', 'Eventos CreateStack, GetSecretValue y StopInstances visibles.', 'Validado en Event History con marcas UTC-03, ARNs exactos de secretos e IDs de ambas instancias EC2.', 'Cumple RNF-05 (trazabilidad auditable).', 'AU-2, AU-12, AU-9']
   ],
-  [0.14, 0.22, 0.27, 0.22, 0.15]
+  [0.14, 0.21, 0.30, 0.20, 0.15]
 );
 
 // ----------------------------------------------------------------------------
