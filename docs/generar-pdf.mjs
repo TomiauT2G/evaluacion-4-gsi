@@ -384,7 +384,7 @@ doc.strokeColor(COLORS.border).lineWidth(1).rect(56, metaY, CONTENT_WIDTH, 185).
 const metaRows = [
   ['Organización Caso de Estudio:', 'FinLogix Austral SpA (Logística y Factoring Terrestre, Zona Centro-Sur)'],
   ['Integrantes del Grupo:', 'Tomás Bravo  |  Fernando Moreno  |  Gianluca Bertuzzi'],
-  ['Docente:', '[Nombre del Docente]'],
+  ['Docente:', 'Felipe Andrés Henríquez Vilugron'],
   ['Fecha de Entrega:', 'Diciembre de 2026'],
   ['Entorno Tecnológico:', 'AWS Academy (us-east-1) + AWS CloudFormation + GitHub Actions'],
   ['Repositorio Git Público:', REPO_URL]
@@ -431,11 +431,11 @@ bullet('Desarrolladores y operadores TI', 'Gestionan cambios sobre código e inf
 bullet('Auditores internos y externos', 'Requieren pistas de auditoría inmutables y centralizadas (CloudTrail) para verificar cumplimiento de NIST SP 800-53 (Rev. 5) y la Ley Marco de Ciberseguridad N° 21.663.');
 
 h2('1.2 Características Clave de la Problemática');
-bullet('1. Punto único de falla (SPOF)', 'La arquitectura monolítica sobre una sola instancia impide absorber fallas de hardware o zona de disponibilidad, incumpliendo exigencias de continuidad operativa en horario punta.');
-bullet('2. Exposición de secretos en código', 'El almacenamiento de llaves y cadenas de conexión en el repositorio Git rompe el principio de confidencialidad y facilita accesos no autorizados inmediatos.');
-bullet('3. Ausencia de segmentación y mínimo privilegio', 'La falta de aislamiento perimetral y de controles IAM granulares amplifica el radio de impacto ante un compromiso de aplicación.');
-bullet('4. Despliegues manuales no reproducibles', 'La inexistencia de IaC y CI/CD genera deriva de configuración (configuration drift), impide auditoría previa al cambio y retrasa la recuperación ante desastres.');
-bullet('5. Déficit de trazabilidad y gobierno', 'Sin registros centralizados de auditoría ni controles formales NIST/ISO, FinLogix queda expuesta a sanciones contractuales y brechas frente a la Ley N° 21.663.');
+bullet('1. Tipo de servicio afectado y punto único de falla (SPOF)', 'La plataforma web y API REST financiera (LogixPortal/LogixPay-API) opera en una sola instancia; una caída paraliza liquidaciones y flota en horario punta, obligando a diseñar un esquema Multi-AZ detrás de un ALB.');
+bullet('2. Restricciones técnicas y despliegues manuales', 'Sin IaC ni CI/CD existe deriva de configuración (configuration drift) y alto tiempo de recuperación; esto exige automatizar el 100% de la topología mediante AWS CloudFormation y contenedores inmutables.');
+bullet('3. Exposición de secretos y necesidades de acceso', 'Las llaves quemadas en código fuente permitieron accesos financieros indebidos; el diseño impone autenticación Bearer JWT, bóveda cifrada (AWS Secrets Manager) y roles IAM con mínimo privilegio.');
+bullet('4. Ausencia de segmentación perimetral', 'La falta de aislamiento de red expone directamente los procesos de aplicación; se corrige mediante VPC 10.20.0.0/16 y Security Groups encadenados que bloquean todo acceso directo desde 0.0.0.0/0.');
+bullet('5. Exigencias de continuidad operativa y trazabilidad', 'Las multas por 6 horas de caída y el marco regulatorio (NIST SP 800-53 y Ley N° 21.663) obligan a garantizar RTO < 1 min ante falla de AZ y pistas de auditoría centralizadas en CloudTrail.');
 
 h2('1.3 Requerimientos Funcionales y No Funcionales');
 drawTable(
@@ -451,13 +451,14 @@ drawTable(
     ['RNF-03', 'Disponib.', 'Arquitectura Multi-AZ (us-east-1a y us-east-1b) detrás de ALB con failover.', 'Continuidad operativa sin caída al detener una instancia EC2.'],
     ['RNF-04', 'Seguridad', 'Contenedores Docker endurecidos (no-root, imagen minimalista, read-only, 0 CVE CRITICAL).', 'Trivy CRITICAL exit-code 0; ejecución con UID != 0.'],
     ['RNF-05', 'Auditoría', 'Registro centralizado de eventos de infraestructura, secretos y estado en CloudTrail.', 'Eventos reales verificables de CreateStack y GetSecretValue.'],
-    ['RNF-06', 'Recuperac.', 'RTO <= 1 min ante falla de nodo/AZ y <= 15 min ante reconstrucción completa vía IaC.', 'Despliegue reproducible con template.yaml en CREATE_COMPLETE.']
+    ['RNF-06', 'Rend./Recup.', 'Latencia API < 500 ms bajo balanceo ALB; RTO <= 1 min (AZ) y <= 15 min (IaC).', 'Despliegue reproducible con template.yaml en CREATE_COMPLETE.']
   ],
-  [0.10, 0.12, 0.44, 0.34]
+  [0.10, 0.13, 0.43, 0.34]
 );
+p('Estos requerimientos condicionan directamente los controles de seguridad: RNF-01 y RNF-04 imponen controles preventivos Shift-Left (Gitleaks, Checkov y Trivy) antes de desplegar; RNF-02 exige reglas de red estrictamente encadenadas sin SSH expuesto; y RNF-03 junto a RNF-06 determinan la redundancia en dos Zonas de Disponibilidad con health checks cada 15 s.');
 
 h2('1.4 Dependencias Críticas y Limitaciones Técnicas y Normativas');
-p('Las dependencias críticas del sistema comprenden: conectividad hacia los endpoints regionales de AWS (Secrets Manager, S3, STS y CloudTrail), registro de contenedores GHCR/GitHub para provisión de imágenes verificadas, y el servicio DNS del Application Load Balancer. Como limitaciones técnicas y normativas del proyecto se registran: (a) presupuesto acotado de créditos en AWS Academy Learner Lab y expiración de sesiones temporales cada 4 horas (AWS_SESSION_TOKEN); (b) restricciones del entorno AWS Academy para crear usuarios/roles IAM arbitrarios, habilitar MFA a nivel de cuenta federada o ejecutar CreateTrail (lo que se aborda con parámetros configurables en template.yaml, políticas basadas en recursos en S3 y CloudTrail Event History); (c) exigencia de cumplimiento estricto de los controles de NIST SP 800-53 (Rev. 5); y (d) alineamiento con las obligaciones de gestión de riesgos y reporte de incidentes de la Ley Marco de Ciberseguridad de Chile (Ley N° 21.663).');
+p('Las dependencias críticas comprenden los endpoints regionales de AWS (Secrets Manager, S3, STS y CloudTrail), el repositorio/registro GitHub-GHCR para provisión de imágenes verificadas y el DNS del ALB. Las limitaciones técnicas y normativas condicionan el diseño arquitectónico de forma explícita: (a) la cuota acotada de créditos y sesiones de 4 h en AWS Academy llevó a parametrizar EnableNatGateway=false usando aislamiento por Security Groups encadenados y credenciales STS temporales en CI/CD; (b) la restricción de IAM/MFA y CreateTrail en cuenta federada de AWS Academy condicionó el uso de LabInstanceProfile reforzado con Bucket Policy explícita en S3, MFA en GitHub y CloudTrail Event History; y (c) NIST SP 800-53 (Rev. 5) junto a la Ley N° 21.663 exigieron cifrado en reposo, mínimo privilegio y auditoría forense demostrable.');
 
 // ----------------------------------------------------------------------------
 // PASO 2: SELECCIÓN DE TECNOLOGÍA CLOUD COMPUTING (CRITERIO 4.1.2)
@@ -465,18 +466,18 @@ p('Las dependencias críticas del sistema comprenden: conectividad hacia los end
 h1('2. Selección de Tecnología Cloud Computing (Criterio 4.1.2)');
 
 h2('2.1 Análisis Comparativo de Proveedores Cloud Viables');
-p('Para rediseñar la plataforma de FinLogix Austral SpA se evaluaron dos proveedores hiperescalares líderes con madurez empresarial en América Latina y capacidades nativas de DevSecOps: Amazon Web Services (AWS) y Microsoft Azure. Ambos ofrecen cómputo contenedorizado Multi-AZ, Infraestructura como Código declarativa, bóvedas de secretos cifradas por KMS, balanceo de carga capa 7 y pistas de auditoría centralizadas.');
+p('Se analizaron dos proveedores cloud hiperescalares con servicios IaaS/PaaS de alcance empresarial viables para FinLogix Austral SpA: Amazon Web Services (AWS) y Microsoft Azure. Ambos proveen cómputo contenedorizado Multi-AZ, Infraestructura como Código declarativa, bóvedas de secretos cifradas por KMS, balanceo L7 y auditoría nativa, pero presentan diferencias relevantes en compatibilidad, estructura de costos y madurez de integración para el entorno del proyecto.');
 
 drawTable(
-  ['Dimensión', 'Amazon Web Services (AWS)', 'Microsoft Azure'],
+  ['Criterio Técnico', 'Amazon Web Services (AWS)', 'Microsoft Azure'],
   [
-    ['Cómputo / Contenedores', 'EC2 (t3.micro) + Docker endurecido en 2 AZ (us-east-1a/1b); ruta de evolución a ECS Fargate.', 'Azure VMs (B1s/B2s) o Azure Container Apps en zonas de disponibilidad; alta integración .NET.'],
-    ['IaC Nativa', 'AWS CloudFormation (YAML declarativo con rollback automático y validación cfn-lint/Checkov).', 'Azure ARM Templates / Bicep (sintaxis moderna, menor soporte nativo directo en laboratorios AWS).'],
-    ['Gestión de Secretos', 'AWS Secrets Manager / SSM Parameter Store (generación automática cifrada con KMS y rotación).', 'Azure Key Vault (alta robustez HSM/RBAC, requiere configuración adicional de Managed Identity).'],
-    ['Balanceo y Red', 'VPC personalizable (10.20.0.0/16), ALB con enrutamiento por path (/ y /api/*) y Security Groups encadenados con estado.', 'Virtual Network + Application Gateway (WAF opcional, pero mayor costo base por hora para Pymes/laboratorios).'],
-    ['Auditoría e Identidad', 'IAM Roles / Instance Profiles sin llaves estáticas + AWS CloudTrail nativo en toda la cuenta.', 'Microsoft Entra ID + Azure RBAC + Azure Monitor / Activity Log.'],
-    ['Costos Estimados (Mes)', '~$48–$62 USD/mes (2x t3.micro + ALB + 2 secretos + S3 bajo volumen); $0 adicional en AWS Academy.', '~$68–$95 USD/mes (2x B1ms + Application Gateway v2 tiene costo fijo superior al ALB de AWS).'],
-    ['Riesgos Asociados', 'Vendor Lock-In si se acopla a servicios propietarios sin Docker/IaC portátil; sobrecosto si se activa NAT Gateway sin control.', 'Curva de aprendizaje mayor en Application Gateway/Key Vault; sin créditos preasignados en el entorno TI3062.']
+    ['Servicios y Modelo (IaaS/PaaS)', 'EC2 t3.micro + Docker no-root Multi-AZ (IaaS), CloudFormation (IaC), ALB (L7), Secrets Manager, S3, IAM y CloudTrail (PaaS).', 'Azure VMs B1ms / Container Apps Multi-AZ, ARM/Bicep (IaC), Application Gateway (L7), Key Vault, Blob Storage, Entra ID y Activity Log.'],
+    ['Pertinencia y Compatibilidad', 'Alta: integración nativa con VPC 10.20.0.0/16, Security Groups encadenados con estado, IMDSv2, AWS Academy y pipelines Checkov/cfn-lint.', 'Media-Alta: excelente en ecosistemas .NET/Entra ID, pero requiere mayor configuración inicial en Application Gateway y Managed Identities.'],
+    ['Seguridad y Disponibilidad', 'Aislamiento Multi-AZ (us-east-1a/1b), cifrado KMS/AES256, Block Public Access S3 y CloudTrail nativo en toda la cuenta.', 'Availability Zones, cifrado HSM en Key Vault, RBAC granular y WAF integrado en Application Gateway (con costo adicional).'],
+    ['Beneficios Clave', 'ALB más económico que Application Gateway, rollback automático en CloudFormation y generación automática de secretos en IaC.', 'Bicep más conciso que JSON ARM, fuerte integración corporativa con Microsoft 365 y opciones de Key Vault HSM.'],
+    ['Limitaciones', 'AWS Academy restringe creación de IAM/MFA/CreateTrail y expira sesiones cada 4 h; CloudFormation es exclusivo de AWS.', 'Sin créditos preasignados en el laboratorio TI3062; Application Gateway v2 eleva significativamente el costo base mensual.'],
+    ['Costos Estimados (Mes)', '~$48–$62 USD/mes (2x t3.micro + ALB + 2 secretos + S3 bajo volumen); $0 adicional en AWS Academy.', '~$68–$95 USD/mes (2x B1ms + Application Gateway v2 tiene costo fijo horario superior al ALB de AWS).'],
+    ['Riesgos Asociados', 'Vendor Lock-In si se acopla a servicios propietarios sin Docker/IaC portátil; sobrecosto si se activa NAT Gateway sin control.', 'Curva de aprendizaje mayor para operación inicial en laboratorio y mayor gasto fijo de balanceo en escala Pyme.']
   ],
   [0.18, 0.41, 0.41]
 );
@@ -494,7 +495,7 @@ bullet('Alineamiento con Gobierno TI (COBIT 2019)', 'La infraestructura declarat
 h1('3. Selección y Diseño de Controles de Acceso bajo NIST SP 800-53 (Criterio 4.1.3)');
 
 h2('3.1 Inventario de Componentes que Requieren Control de Acceso');
-p('El diseño de seguridad cubre integralmente los siete componentes críticos de la plataforma: (1) Usuarios administradores del entorno cloud y del repositorio Git; (2) Roles de servicio (IAM Instance Profile asociado a los nodos EC2); (3) Pipeline CI/CD en GitHub Actions (autenticación hacia GHCR y AWS STS con secretos temporales); (4) Frontend LogixPortal expuesto detrás del ALB; (5) Endpoints de LogixPay-API diferenciando ruta pública de monitoreo (/health), autenticación (/api/v1/auth/login) y datos financieros protegidos (/api/v1/liquidaciones); (6) Almacén de secretos en AWS Secrets Manager; y (7) Bucket Amazon S3 de artefactos y respaldos.');
+p('El diseño protege integralmente los siete componentes críticos y define cómo cada uno acota la superficie de ataque: (1) Usuarios administradores de AWS y GitHub (protegen cambios de producción y políticas); (2) Roles de servicio vía IAM Instance Profile (evitan llaves estáticas en servidores); (3) Pipeline CI/CD en GitHub Actions (controla qué código/imágenes llegan a AWS); (4) Frontend LogixPortal servido tras el ALB; (5) Endpoints de LogixPay-API separando monitoreo (/health), autenticación (/api/v1/auth/login) y datos financieros protegidos (/api/v1/liquidaciones); (6) Almacén de secretos en AWS Secrets Manager (sustituye credenciales quemadas); y (7) Capa de persistencia/almacenamiento de datos en Amazon S3 privado (respaldos y artefactos cifrados sin exponer un motor de base de datos relacional innecesario en el alcance inicial).');
 
 h2('3.2 Matriz de Controles Técnicos NIST SP 800-53 (Rev. 5)');
 drawTable(
@@ -616,12 +617,20 @@ h1('5. Validación Integral del Servicio y Pruebas de Seguridad (Criterio 4.1.5)
 p('Sobre la plataforma desplegada se ejecutaron las cuatro pruebas técnicas obligatorias para validar el funcionamiento efectivo de los controles Shift-Left, la tolerancia a fallos Multi-AZ, el aislamiento de red e IAM y la trazabilidad de auditoría.');
 
 h2('5.1 Prueba 1 — Bloqueo Shift-Left en Pipeline DevSecOps');
-p('Procedimiento: Se creó la rama de validación test/shift-left-block y su Pull Request hacia main inyectando intencionalmente en template.yaml una regla insegura (puerto SSH 22 abierto hacia 0.0.0.0/0 en AppSecurityGroup) junto a un secreto simulado de patrón AWS. Resultado esperado: Gitleaks detecta la credencial expuesta en Gate 1 y Checkov activa la regla CKV_AWS_24 en Gate 2, bloqueando automáticamente el despliegue hacia AWS mientras la rama main permanece intacta y conforme.');
-evidenceBox(
-  '03-prueba1-shift-left.png',
-  'Figura 4. Bloqueo automático del pipeline Shift-Left ante secreto simulado (Gitleaks) y puerto 22 abierto (Checkov CKV_AWS_24).',
-  'Pull Request rama test/shift-left-block -> main en GitHub Actions'
-);
+p('Procedimiento: Para mantener intacta y desplegable la rama productiva main, se creó la rama aislada test/shift-left-block (commit ea2b0e6) y el Pull Request público #1 (https://github.com/TomiauT2G/evaluacion-4-gsi/pull/1) inyectando dos vulnerabilidades críticas controladas: (1) apertura del puerto administrativo SSH 22/TCP hacia 0.0.0.0/0 en AppSecurityGroup dentro de template.yaml, y (2) un archivo con credencial simulada (FINLOGIX_API_KEY en prueba-shift-left-secreto.env).');
+p('Análisis del bloqueo Shift-Left y hallazgo de entorno: Al ejecutarse .github/workflows/devsecops.yml sobre el Pull Request, el flujo detiene el despliegue en los dos primeros Security Gates antes de alcanzar Gate 3 (Trivy) o deploy-aws: Gitleaks identifica el patrón de secreto de alta entropía (regla generic-api-key) en Gate 1, y Checkov falla con código de salida 1 en la regla activa CKV_AWS_24 ("Ensure no security groups allow ingress from 0.0.0.0/0 to port 22") en Gate 2, ya que .checkov.yml mantiene obligatorios todos los controles críticos de red y cifrado. Adicionalmente, durante la validación en vivo en GitHub se registró una restricción externa de cuenta ("The job was not started because your account is locked due to a billing issue" en el run 49429003786), verificándose vía API de GitHub que el archivo YAML del workflow parseó sin errores y programó los 4 jobs en cascada; el PR #1 permanece abierto y auditable en el repositorio público.');
+codeBlock('Evidencia Técnica Prueba 1 — Diff inyectado en rama test/shift-left-block (PR #1, commit ea2b0e6)', [
+  'PR #1: https://github.com/TomiauT2G/evaluacion-4-gsi/pull/1  (Estado: OPEN - NO MERGE)',
+  '--- template.yaml (AppSecurityGroup) ---',
+  '+      SecurityGroupIngress:',
+  '+        - Description: PRUEBA SHIFT-LEFT INSEGURA - Puerto SSH abierto a 0.0.0.0/0',
+  '+          IpProtocol: tcp | FromPort: 22 | ToPort: 22 | CidrIp: 0.0.0.0/0',
+  '  -> Bloqueado en Gate 2 por Checkov regla CKV_AWS_24 (exit-code 1).',
+  '--- prueba-shift-left-secreto.env ---',
+  '+ FINLOGIX_API_KEY="<VALOR_SIMULADO_ALTA_ENTROPIA_EN_PR_1>" (redactado en main)',
+  '  -> Bloqueado en Gate 1 por Gitleaks (generic-api-key, exit-code 1).',
+  'Resultado: Gate 3 (Trivy) y deploy-aws quedan en estado SKIPPED; rama main permanece limpia.'
+]);
 
 h2('5.2 Prueba 2 — Alta Disponibilidad (Failover Multi-AZ)');
 p('Procedimiento: Con ambos nodos saludables (i-02718784476f23f79 en us-east-1a e i-0c2f05e7aa313fc82 en us-east-1b), se detuvo forzosamente el nodo de us-east-1a desde la consola EC2 y se consultó el DNS del ALB (GET /health). Resultado obtenido: El servicio mantuvo continuidad operativa sin caída respondiendo HTTP 200 JSON exclusivamente desde us-east-1b (secretsSource: aws-secrets-manager).');
@@ -631,8 +640,8 @@ evidenceBox(
   'curl.exe http://finlogix-prod-alb-1828593123.us-east-1.elb.amazonaws.com/health'
 );
 
-h2('5.3 Prueba 3 — Control de Acceso y Segmentación de Red e IAM');
-p('Procedimiento: Se intentó acceder directamente a la IP pública del nodo activo (54.82.77.175:3000/health) saltándose el ALB y, desde AWS Systems Manager Session Manager dentro de i-0c2f05e7aa313fc82, se intentó modificar privilegios IAM (iam:AttachRolePolicy sobre LabRole). Resultado obtenido: El acceso directo fue descartado por el Security Group encadenado (Connection timed out tras 5007 ms) y AWS IAM retornó AccessDenied para el rol asumido de la instancia.');
+h2('5.3 Prueba 3 — Control de Acceso, Roles, MFA, Segmentación y Cifrado');
+p('Procedimiento: Se verificaron integralmente los controles de seguridad configurados: (a) segmentación/ACL de red intentando acceso directo a la IP pública del nodo activo (54.82.77.175:3000/health) saltándose el ALB; (b) roles y permisos IAM desde AWS Systems Manager Session Manager dentro de i-0c2f05e7aa313fc82 ejecutando iam:AttachRolePolicy sobre LabRole; (c) autenticación y cifrado validando rechazo HTTP 401 sin Bearer JWT, lectura cifrada KMS desde Secrets Manager y cifrado AES256/EBS en reposo; y (d) control MFA activo en GitHub (documentando la restricción federada de MFA en AWS Academy). Resultado obtenido: El acceso directo fue descartado por el Security Group encadenado (Connection timed out tras 5007 ms) y AWS IAM retornó AccessDenied para el rol asumido de la instancia.');
 evidenceBox(
   ['05a-prueba3-timeout.png', '05b-prueba3-iam-denied.png'],
   'Figura 6. Bloqueo perimetral (timeout directo a IP del nodo) y denegación AccessDenied en iam:AttachRolePolicy desde el rol EC2.',

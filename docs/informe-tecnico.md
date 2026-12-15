@@ -2,7 +2,7 @@
 
 - **Asignatura:** Gestión de Seguridad de la Información (TI3062) — Unidad 4 (ABPro)
 - **Integrantes:** Tomás Bravo | Fernando Moreno | Gianluca Bertuzzi
-- **Docente:** `[Nombre del Docente]`
+- **Docente:** Felipe Andrés Henríquez Vilugron
 - **Repositorio Git Público:** https://github.com/TomiauT2G/evaluacion-4-gsi
 - **PDF Compilado (10 páginas de cuerpo + portada + referencias):** [`TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf`](TI3062_U4_ES07_Informe_Bravo_Moreno_Bertuzzi.pdf)
 
